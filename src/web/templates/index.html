@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Character Media Library & Reel Studio</title>
+  <style>
+    :root { --bg: #0f172a; --card: #1e293b; --muted: #94a3b8; --text: #f8fafc; --accent: #38bdf8; --ok: #22c55e; --warn: #f59e0b; }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding: 20px; }
+    h1, h2, h3 { margin-top: 0; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; margin-bottom: 20px; }
+    .card { background: var(--card); border-radius: 10px; padding: 16px; border: 1px solid #334155; }
+    label { display: block; font-size: 12px; color: var(--muted); margin-top: 8px; }
+    input, select, button { width: 100%; padding: 8px 10px; margin-top: 4px; border-radius: 6px; border: 1px solid #475569; background: #0f172a; color: var(--text); }
+    button { background: var(--accent); color: #0f172a; font-weight: 600; border: none; cursor: pointer; margin-top: 12px; }
+    button.secondary { background: #334155; color: var(--text); }
+    button.ok { background: var(--ok); color: #052e16; }
+    .clips-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; margin-top: 14px; }
+    .clip-card { background: #0f172a; border: 1px solid #334155; border-radius: 8px; padding: 10px; }
+    .clip-card video, .clip-card img { width: 100%; border-radius: 6px; max-height: 150px; object-fit: cover; }
+    .meta { font-size: 12px; color: var(--muted); margin: 6px 0; line-height: 1.4; }
+    .row { display: flex; gap: 8px; align-items: center; }
+    .row > * { flex: 1; }
+    .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; background: #334155; }
+    .badge.approved { background: var(--ok); color: #052e16; }
+    .badge.published { background: var(--accent); color: #0f172a; }
+    .status { font-size: 13px; color: var(--accent); margin-top: 8px; }
+  </style>
+</head>
+<body>
+  <h1>AI Character Media Library &amp; Reel Studio</h1>
+
+  <div class="grid-2">
+    <div class="card">
+      <h3>1. Enroll Target Character</h3>
+      <form id="enrollForm">
+        <label>Character Name (e.g. Jethalal)</label>
+        <input type="text" name="name" required placeholder="Jethalal" />
+        <label>Reference Image (1 clear face photo)</label>
+        <input type="file" name="image" accept="image/*" required />
+        <button type="submit">Enroll Character</button>
+      </form>
+      <div id="enrollStatus" class="status"></div>
+    </div>
+
+    <div class="card">
+      <h3>2. Scan Source Video (Local or YouTube URL)</h3>
+      <div class="row" style="margin-bottom:8px;">
+        <input id="ytSearchQuery" placeholder="Search YouTube (e.g. TMKOC Jethalal Ep 124)" />
+        <button type="button" class="secondary" onclick="searchYouTube()" style="flex:0 0 130px; margin-top:4px;">Search YT</button>
+      </div>
+      <div id="ytResults" class="meta" style="max-height:120px; overflow-y:auto;"></div>
+      <form id="scanForm">
+        <label>Character</label>
+        <select name="character_slug" id="scanCharacterSelect" required></select>
+        <label>YouTube / Video URL (auto-downloads &amp; extracts)</label>
+        <input type="text" name="video_url" id="scanVideoUrl" placeholder="https://www.youtube.com/watch?v=..." />
+        <label>OR Local Video File Path</label>
+        <input type="text" name="video_path" placeholder="D:\Videos\TMKOC_Ep124.mp4" />
+        <div class="row">
+          <div><label>Show Name</label><input type="text" name="show_name" placeholder="TMKOC" /></div>
+          <div><label>Episode #</label><input type="text" name="episode_number" placeholder="124" /></div>
+        </div>
+        <label><input type="checkbox" name="delete_after_scan" value="true" checked style="width:auto;" /> Delete downloaded URL video after extracting clips</label>
+        <label><input type="checkbox" name="save_all_frames" value="true" style="width:auto;" /> Save all matching frames per second</label>
+        <button type="submit">Start Frame-by-Frame Scan</button>
+      </form>
+      <div id="scanStatus" class="status"></div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-bottom: 20px;">
+    <h3>3. Searchable Media Library</h3>
+    <div class="row">
+      <select id="filterChar"><option value="">All Characters</option></select>
+      <input id="filterQuery" placeholder="Search episode, scene, timestamp..." />
+      <input id="filterConf" type="number" step="0.05" min="0" max="1" placeholder="Min confidence (e.g. 0.45)" />
+      <button onclick="loadAppearances()" style="margin-top:4px;">Search</button>
+    </div>
+
+    <div class="row" style="margin-top: 12px; background:#0f172a; padding:10px; border-radius:8px;">
+      <input id="compTitle" placeholder="Compilation / Reel Title (e.g. Jethalal Best Moments)" />
+      <select id="compFormat">
+        <option value="9:16">9:16 Vertical Reel</option>
+        <option value="16:9">16:9 Compilation</option>
+      </select>
+      <select id="compAspect">
+        <option value="face_crop">Face-Centered Crop</option>
+        <option value="blur_pad">Blurred Background Pad</option>
+      </select>
+      <button class="ok" onclick="buildCompilation()" style="margin-top:4px;">Build From Selected</button>
+    </div>
+    <div id="compBuildStatus" class="status"></div>
+    <div id="clipsGrid" class="clips-grid"></div>
+  </div>
+
+  <div class="card">
+    <h3>4. Compilations, Approval &amp; Social Publishing (Instagram / Facebook)</h3>
+    <div id="compList"></div>
+  </div>
+
+  <script>
+    async function loadCharacters() {
+      const res = await fetch('/api/characters');
+      const chars = await res.json();
+      const scanSel = document.getElementById('scanCharacterSelect');
+      const filterSel = document.getElementById('filterChar');
+      scanSel.innerHTML = '';
+      filterSel.innerHTML = '<option value="">All Characters</option>';
+      chars.forEach(c => {
+        scanSel.innerHTML += `<option value="${c.slug}">${c.name} (${c.slug})</option>`;
+        filterSel.innerHTML += `<option value="${c.slug}">${c.name}</option>`;
+      });
+    }
+
+    document.getElementById('enrollForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const st = document.getElementById('enrollStatus');
+      st.textContent = 'Enrolling character...';
+      const res = await fetch('/api/characters', { method: 'POST', body: fd });
+      const data = await res.json();
+      st.textContent = res.ok ? `Enrolled: ${data.name} (${data.slug})` : `Error: ${data.detail}`;
+      await loadCharacters();
+    });
+
+    async function searchYouTube() {
+      const q = document.getElementById('ytSearchQuery').value;
+      const box = document.getElementById('ytResults');
+      if (!q.trim()) return;
+      box.textContent = 'Searching YouTube...';
+      const res = await fetch(`/api/youtube/search?q=${encodeURIComponent(q)}`);
+      const items = await res.json();
+      if (!res.ok) { box.textContent = `Error: ${items.detail}`; return; }
+      box.innerHTML = items.map(v => `
+        <div style="padding:4px 0; border-bottom:1px solid #334155;">
+          <a href="#" onclick="document.getElementById('scanVideoUrl').value='${v.url}'; return false;" style="color:var(--accent);">${v.title}</a>
+          <span>(${v.channel})</span>
+        </div>
+      `).join('');
+    }
+
+    document.getElementById('scanForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      if (!fd.get('delete_after_scan')) fd.set('delete_after_scan', 'false');
+      const st = document.getElementById('scanStatus');
+      st.textContent = 'Starting scan...';
+      const res = await fetch('/api/scan', { method: 'POST', body: fd });
+      const data = await res.json();
+      if (!res.ok) { st.textContent = `Error: ${data.detail}`; return; }
+      const timer = setInterval(async () => {
+        const sres = await fetch(`/api/scan/${data.job_id}`);
+        const sdata = await sres.json();
+        st.textContent = `Job ${data.job_id}: ${sdata.status} (${sdata.progress})`;
+        if (sdata.status === 'completed') {
+          clearInterval(timer);
+          st.textContent = `Done! Matched ${sdata.result.seconds_matched} seconds across ${sdata.result.scenes_detected} scenes.`;
+          loadAppearances();
+        } else if (sdata.status === 'failed') {
+          clearInterval(timer);
+          st.textContent = `Failed: ${sdata.error}`;
+        }
+      }, 1500);
+    });
+
+    async function loadAppearances() {
+      const charSlug = document.getElementById('filterChar').value;
+      const q = document.getElementById('filterQuery').value;
+      const conf = document.getElementById('filterConf').value;
+      const params = new URLSearchParams();
+      if (charSlug) params.set('character', charSlug);
+      if (q) params.set('q', q);
+      if (conf) params.set('min_confidence', conf);
+      const res = await fetch(`/api/appearances?${params.toString()}`);
+      const items = await res.json();
+      const grid = document.getElementById('clipsGrid');
+      grid.innerHTML = items.map(item => `
+        <div class="clip-card">
+          <video src="${item.clip_url}" controls preload="metadata"></video>
+          <div class="meta">
+            <strong>${item.character_name}</strong> &bull; ${item.timestamp_hms}<br/>
+            ${item.show_name} Ep ${item.episode_number} &bull; ${item.scene_id}<br/>
+            Confidence: ${(item.confidence * 100).toFixed(1)}%
+          </div>
+          <label class="row" style="margin-top:4px; cursor:pointer;">
+            <input type="checkbox" class="clip-select" value="${item.id}" style="width:auto; flex:0;" />
+            <span>Select for Reel (#${item.id})</span>
+          </label>
+        </div>
+      `).join('');
+    }
+
+    async function buildCompilation() {
+      const ids = Array.from(document.querySelectorAll('.clip-select:checked')).map(el => Number(el.value));
+      const title = document.getElementById('compTitle').value || 'Character Reel';
+      const fmt = document.getElementById('compFormat').value;
+      const aspect = document.getElementById('compAspect').value;
+      const st = document.getElementById('compBuildStatus');
+      if (!ids.length) { st.textContent = 'Select at least 1 clip.'; return; }
+      st.textContent = 'Rendering compilation with FFmpeg...';
+      const res = await fetch('/api/compilations', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title, appearance_ids: ids, format: fmt, aspect_mode: aspect })
+      });
+      const data = await res.json();
+      st.textContent = res.ok ? `Created #${data.id} (${data.duration_sec.toFixed(1)}s)` : `Error: ${data.detail}`;
+      loadCompilations();
+    }
+
+    async function loadCompilations() {
+      const res = await fetch('/api/compilations');
+      const list = await res.json();
+      const el = document.getElementById('compList');
+      el.innerHTML = list.map(c => `
+        <div class="clip-card" style="margin-bottom:12px;">
+          <div class="row">
+            <div>
+              <strong>${c.title}</strong> <span class="badge ${c.status}">${c.status}</span>
+              <div class="meta">${c.format} (${c.aspect_mode}) &bull; ${c.duration_sec.toFixed(1)}s &bull; ${c.clip_ids.length} clips</div>
+              <video src="${c.video_url}" controls style="max-width:320px; max-height:220px;"></video>
+            </div>
+            <div>
+              <button class="ok" onclick="approveComp(${c.id})">Approve Content</button>
+              <input id="cap_${c.id}" placeholder="Caption for Instagram / Facebook..." />
+              <div class="row">
+                <button onclick="publishComp(${c.id}, 'instagram', false)">Publish IG</button>
+                <button onclick="publishComp(${c.id}, 'facebook', false)">Publish FB</button>
+                <button class="secondary" onclick="publishComp(${c.id}, 'instagram', true)">Dry-Run IG</button>
+              </div>
+              <div class="meta">${(c.publish_logs || []).map(l => `${l.platform}: ${l.status} (${l.post_id || l.error_message})`).join('<br/>')}</div>
+            </div>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    async function approveComp(id) {
+      await fetch(`/api/compilations/${id}/approve`, { method: 'POST' });
+      loadCompilations();
+    }
+
+    async function publishComp(id, platform, dryRun) {
+      const caption = document.getElementById(`cap_${id}`).value || '';
+      const res = await fetch(`/api/compilations/${id}/publish`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ platform, caption, dry_run: dryRun })
+      });
+      const data = await res.json();
+      if (!res.ok) alert(data.detail);
+      loadCompilations();
+    }
+
+    loadCharacters();
+    loadAppearances();
+    loadCompilations();
+  </script>
+</body>
+</html>

@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none">
+  <rect width="32" height="32" rx="8" fill="#FFFFFF"/>
+  <rect x="0.75" y="0.75" width="30.5" height="30.5" rx="7.25" stroke="#E5EBE5" stroke-width="1.5"/>
+  <!-- Corner viewfinder brackets -->
+  <path d="M7 11V8.5C7 7.67157 7.67157 7 8.5 7H11" stroke="#347D4B" stroke-width="2" stroke-linecap="round"/>
+  <path d="M21 7H23.5C24.3284 7 25 7.67157 25 8.5V11" stroke="#347D4B" stroke-width="2" stroke-linecap="round"/>
+  <path d="M25 21V23.5C25 24.3284 24.3284 25 23.5 25H21" stroke="#347D4B" stroke-width="2" stroke-linecap="round"/>
+  <path d="M11 25H8.5C7.67157 25 7 24.3284 7 23.5V21" stroke="#347D4B" stroke-width="2" stroke-linecap="round"/>
+  <!-- Inner frame / play-scan core -->
+  <rect x="11" y="11" width="10" height="10" rx="2.5" fill="#EAF5EC" stroke="#55A96B" stroke-width="1.5"/>
+  <circle cx="16" cy="16" r="2.2" fill="#347D4B"/>
+</svg>

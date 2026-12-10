@@ -1,0 +1,17 @@
+__pycache__/
+*.pyc
+.env
+.env.local
+models/
+library/
+compilations/
+data/
+SceneHunter/
+*.zip
+*.db
+*.mp4
+.pytest_cache/
+frontend/node_modules/
+frontend/.next/
+frontend/out/
+.DS_Store
