@@ -224,12 +224,64 @@ export interface VideoEpisode {
   characters: string[];
 }
 
+export interface DriveUploadRecord {
+  id: number;
+  project_name: string;
+  character_slug: string;
+  episode_number: number;
+  media_type: "clip" | "screenshot";
+  filename: string;
+  file_size_bytes: number;
+  status: string;
+  retry_count: number;
+  error_message: string | null;
+  drive_file_id: string | null;
+}
+
 export interface DriveStatus {
   shared_root: string;
   is_shared_drive: boolean;
   db_path: string;
   library_dir: string;
   inbox_dir: string;
+  oauth_configured?: boolean;
+  connected?: boolean;
+  account_email?: string | null;
+  account_name?: string | null;
+  permission_scope?: string;
+  connection_verified?: boolean;
+  startup_state?: string;
+  startup_message?: string;
+  last_sync_at?: string | null;
+  destination_folder?: string;
+  app_root_folder_id?: string | null;
+  uploads_paused?: boolean;
+  active_upload?: {
+    id: number;
+    filename: string;
+    character_slug: string;
+    episode_number: number;
+    media_type: "clip" | "screenshot";
+    file_size_bytes: number;
+    retry_count: number;
+  } | null;
+  reconciliation?: {
+    last_completed_episode?: number;
+    next_pending_episode?: number;
+    interrupted_episodes?: number[];
+    recovered_from_cloud?: number[];
+    completed_count?: number;
+  };
+  uploads?: {
+    pending: number;
+    active: number;
+    completed: number;
+    failed: number;
+    total_clips_uploaded: number;
+    total_screenshots_uploaded: number;
+    total_uploaded_bytes?: number;
+    items: DriveUploadRecord[];
+  };
   checkpoints: Array<{
     file: string;
     show_name: string;

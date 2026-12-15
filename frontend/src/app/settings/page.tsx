@@ -255,7 +255,77 @@ export default function SettingsPage() {
           )}
 
           {category === "integrations" && (
-            <div className="space-y-4">
+            <div className="space-y-6">
+              <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-2)] p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-sm font-semibold text-[var(--text)]">Google Drive</h2>
+                    <p className="text-xs text-[var(--text-secondary)]">
+                      {driveStatus?.connected
+                        ? `Connected as ${driveStatus.account_email || "Google Account"}`
+                        : "Connect your Google Drive to store extracted clips, screenshots, and project progress."}
+                    </p>
+                  </div>
+                  <StatusBadge
+                    status={driveStatus?.connected ? "linked" : "offline"}
+                  />
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {!driveStatus?.connected ? (
+                    <button
+                      type="button"
+                      disabled={driveStatus?.oauth_configured === false}
+                      onClick={async () => {
+                        try {
+                          const res = await apiFetch<{ auth_url: string }>(
+                            "/api/drive/oauth/start?return_to=/settings"
+                          );
+                          window.location.href = res.auth_url;
+                        } catch (err: unknown) {
+                          setMsg(
+                            err instanceof Error
+                              ? err.message
+                              : "Google Drive sign-in is not configured in this build."
+                          );
+                        }
+                      }}
+                      className="h-8 rounded-lg bg-[var(--primary-deep)] px-3.5 text-xs font-semibold text-white hover:bg-[var(--primary)] disabled:opacity-50"
+                    >
+                      Connect Google Drive
+                    </button>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const res = await apiFetch<DriveStatus>("/api/drive/test", {
+                            method: "POST",
+                          });
+                          setDriveStatus((p) => (p ? { ...p, ...res } : res));
+                          setMsg(res.startup_message || "Drive connection verified.");
+                        }}
+                        className="h-8 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-xs font-medium text-[var(--text)] hover:bg-[var(--elevated)]"
+                      >
+                        Test Connection
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const res = await apiFetch<DriveStatus>("/api/drive/disconnect", {
+                            method: "POST",
+                          });
+                          setDriveStatus((p) => (p ? { ...p, ...res } : res));
+                          setMsg("Google Drive disconnected. Cloud files were preserved.");
+                        }}
+                        className="h-8 rounded-lg border border-[var(--error)]/30 bg-[var(--error)]/10 px-3 text-xs font-medium text-[var(--error)]"
+                      >
+                        Disconnect
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+
               <h2 className="text-sm font-semibold text-[var(--text)]">
                 YouTube &amp; Meta Integrations
               </h2>

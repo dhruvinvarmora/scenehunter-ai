@@ -185,6 +185,18 @@ def run_sequential_queue(
                 images_extracted=res.get("images_extracted", res["seconds_matched"]),
                 scenes_detected=res.get("scenes_detected", 0),
             )
+            try:
+                from src.drive.sync_manager import drive_sync_manager
+
+                if res.get("video_id") and drive_sync_manager.is_connected():
+                    apps = db.list_appearances(character_slug=char["slug"])
+                    vid_apps = [a for a in apps if a.get("video_id") == res.get("video_id")]
+                    drive_sync_manager.enqueue_episode_outputs(
+                        db, job["show_name"], char["slug"], ep_num, vid_apps
+                    )
+            except Exception:
+                # Cloud upload failure must never fail or rerun completed local extraction
+                pass
         except Exception as exc:
             clean_err = re.sub(r"\x1b\[[0-9;]*m", "", str(exc)).strip()
             if "403" in clean_err and "Forbidden" in clean_err:

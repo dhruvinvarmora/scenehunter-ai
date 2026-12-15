@@ -183,25 +183,70 @@ export default function DashboardPage() {
         <section className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 space-y-3">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-semibold text-[var(--text)]">
-              Google Drive &amp; Colab Sync
+              Google Drive Synchronization
             </h2>
             <StatusBadge
-              status={driveStatus?.is_shared_drive ? "linked" : "local"}
+              status={
+                driveStatus?.connected
+                  ? driveStatus.connection_verified
+                    ? "linked"
+                    : "warning"
+                  : "offline"
+              }
             />
           </div>
-          <div className="text-xs text-[var(--muted)] space-y-1">
+          <div className="text-xs text-[var(--text-secondary)] space-y-1.5">
             <div className="truncate">
-              Root: <code className="text-[var(--text)]">{driveStatus?.shared_root || "—"}</code>
+              Account:{" "}
+              <strong className="text-[var(--text)]">
+                {driveStatus?.connected
+                  ? driveStatus.account_email || "Connected"
+                  : "Not connected"}
+              </strong>
+              {driveStatus?.destination_folder ? ` • Folder: ${driveStatus.destination_folder}` : ""}
             </div>
-            <div>
-              Checkpoints: <strong>{driveStatus?.checkpoints.length ?? 0}</strong> active show(s)
+            {driveStatus?.active_upload && (
+              <div className="text-[var(--primary-deep)] font-medium truncate">
+                Uploading: {driveStatus.active_upload.filename} (Ep{" "}
+                {driveStatus.active_upload.episode_number})
+              </div>
+            )}
+            <div className="flex flex-wrap gap-3 font-mono tabular-nums">
+              <span>Uploaded: {driveStatus?.uploads?.completed ?? 0}</span>
+              <span>Pending: {driveStatus?.uploads?.pending ?? 0}</span>
+              <span
+                className={
+                  (driveStatus?.uploads?.failed ?? 0) > 0 ? "text-[var(--error)]" : ""
+                }
+              >
+                Failed: {driveStatus?.uploads?.failed ?? 0}
+              </span>
             </div>
           </div>
+          {(() => {
+            const done = driveStatus?.uploads?.completed ?? 0;
+            const total =
+              done +
+              (driveStatus?.uploads?.pending ?? 0) +
+              (driveStatus?.uploads?.active ?? 0) +
+              (driveStatus?.uploads?.failed ?? 0);
+            const pct = total > 0 ? Math.round((done / total) * 100) : 0;
+            return (
+              <ProgressIndicator
+                value={pct}
+                label={
+                  driveStatus?.last_sync_at
+                    ? `Last sync: ${new Date(driveStatus.last_sync_at).toLocaleTimeString()}`
+                    : "Drive Upload Progress"
+                }
+              />
+            );
+          })()}
           <Link
             href="/drive"
-            className="inline-block text-xs font-medium text-[var(--primary)] hover:underline"
+            className="inline-block text-xs font-medium text-[var(--primary-deep)] hover:underline"
           >
-            Open Drive &amp; Colab Center &rarr;
+            Open Google Drive Center &rarr;
           </Link>
         </section>
       </div>

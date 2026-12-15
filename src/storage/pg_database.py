@@ -167,6 +167,23 @@ class PGDatabase:
                 value TEXT NOT NULL,
                 updated_at TEXT NOT NULL
             )""",
+            f"""CREATE TABLE IF NOT EXISTS drive_upload_items (
+                id {pk},
+                project_name TEXT NOT NULL,
+                character_slug TEXT NOT NULL,
+                episode_number INTEGER NOT NULL,
+                media_type TEXT NOT NULL,
+                local_path TEXT UNIQUE NOT NULL,
+                filename TEXT NOT NULL,
+                file_size_bytes INTEGER NOT NULL DEFAULT 0,
+                drive_folder_id TEXT,
+                drive_file_id TEXT,
+                status TEXT NOT NULL DEFAULT 'pending',
+                retry_count INTEGER NOT NULL DEFAULT 0,
+                error_message TEXT,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )""",
         ]
         with self._connect() as conn:
             for stmt in stmts:

@@ -11,7 +11,7 @@ from typing import Any, Optional
 
 from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, Request, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
@@ -24,6 +24,13 @@ from src.pipeline import (
     scan_and_extract_video,
 )
 from src.social.meta_publisher import MetaPublisher
+from src.drive.credentials import (
+    create_pkce_auth_url,
+    disconnect_google_drive,
+    exchange_oauth_code,
+    get_oauth_app_config,
+)
+from src.drive.sync_manager import drive_sync_manager
 from src.storage.pg_database import PGDatabase
 from datetime import datetime, timezone
 from src.video.downloader import download_video_url, search_and_download_text
@@ -111,6 +118,13 @@ def _cleanup_stale_running_jobs() -> None:
 
 
 _cleanup_stale_running_jobs()
+
+import threading as _threading
+_threading.Thread(
+    target=lambda: drive_sync_manager.run_startup_sync(db),
+    daemon=True,
+).start()
+drive_sync_manager.start_background_worker(db)
 
 
 def _to_media_url(
@@ -1008,7 +1022,7 @@ def api_processing_live() -> dict[str, Any]:
 
 @app.get("/api/drive/status")
 def api_drive_status() -> dict[str, Any]:
-    """Return shared Google Drive / Colab sync paths and episode checkpoint files."""
+    """Return unified Google Drive OAuth, cloud sync, upload queue, and Colab checkpoint status."""
     state_dir = settings.shared_root / "state"
     checkpoints: list[dict[str, Any]] = []
     if state_dir.exists():
@@ -1029,14 +1043,118 @@ def api_drive_status() -> dict[str, Any]:
                 )
             except Exception:
                 pass
+    summary = drive_sync_manager.get_status_summary(db)
     return {
         "shared_root": str(settings.shared_root),
-        "is_shared_drive": settings.shared_root != settings.base_dir,
+        "is_shared_drive": settings.shared_root != settings.base_dir or summary["connected"],
         "db_path": str(settings.db_path),
         "library_dir": str(settings.library_dir),
         "inbox_dir": str(settings.shared_root / "inbox"),
         "checkpoints": checkpoints,
+        **summary,
     }
+
+
+@app.get("/api/drive/oauth/start")
+def api_drive_oauth_start(return_to: str = "/drive") -> dict[str, str]:
+    """Start one-click Google OAuth PKCE flow for Desktop/Local app."""
+    cfg = get_oauth_app_config()
+    if not cfg.configured:
+        raise HTTPException(
+            status_code=503,
+            detail="Google Drive sign-in is not configured in this application build.",
+        )
+    auth_url, _state = create_pkce_auth_url(cfg, return_to=return_to)
+    return {"auth_url": auth_url}
+
+
+@app.get("/api/drive/oauth/callback")
+def api_drive_oauth_callback(
+    code: Optional[str] = None,
+    state: Optional[str] = None,
+    error: Optional[str] = None,
+) -> RedirectResponse:
+    """Handle Google OAuth loopback callback, persist tokens securely, and redirect to UI."""
+    frontend_base = "http://localhost:3000"
+    if error:
+        return RedirectResponse(url=f"{frontend_base}/drive?oauth_error={error}")
+    if not code or not state:
+        return RedirectResponse(url=f"{frontend_base}/drive?oauth_error=missing_code")
+    try:
+        cfg = get_oauth_app_config()
+        _tokens, return_to = exchange_oauth_code(cfg, code, state)
+        drive_sync_manager.run_startup_sync(db)
+        safe_path = return_to if return_to.startswith("/") else "/drive"
+        sep = "&" if "?" in safe_path else "?"
+        return RedirectResponse(url=f"{frontend_base}{safe_path}{sep}connected=1")
+    except Exception as exc:
+        import urllib.parse
+
+        msg = urllib.parse.quote(str(exc)[:180])
+        return RedirectResponse(url=f"{frontend_base}/drive?oauth_error={msg}")
+
+
+@app.post("/api/drive/test")
+def api_drive_test() -> dict[str, Any]:
+    """Verify Google Drive connection and permissions."""
+    return drive_sync_manager.run_startup_sync(db)
+
+
+@app.post("/api/drive/sync")
+def api_drive_sync(project_name: str = "Taarak Mehta Ka Ooltah Chashmah") -> dict[str, Any]:
+    """Synchronize project manifest, reconcile progress, and flush pending uploads."""
+    status = drive_sync_manager.run_startup_sync(db, project_name=project_name)
+    if drive_sync_manager.is_connected():
+        upload_res = drive_sync_manager.process_pending_uploads(db, limit=50)
+        status = drive_sync_manager.get_status_summary(db)
+        status["last_upload_run"] = upload_res
+    return status
+
+
+class DriveConfigUpdateRequest(BaseModel):
+    destination_folder: str
+
+
+@app.patch("/api/drive/config")
+def api_drive_update_config(req: DriveConfigUpdateRequest) -> dict[str, Any]:
+    """Update Google Drive destination folder without re-authorizing."""
+    drive_sync_manager.set_destination_folder(req.destination_folder)
+    if drive_sync_manager.is_connected():
+        return drive_sync_manager.run_startup_sync(db)
+    return drive_sync_manager.get_status_summary(db)
+
+
+@app.post("/api/drive/uploads/pause")
+def api_drive_pause_uploads() -> dict[str, Any]:
+    """Pause background Google Drive upload queue (local extraction continues)."""
+    drive_sync_manager.pause_uploads()
+    return drive_sync_manager.get_status_summary(db)
+
+
+@app.post("/api/drive/uploads/resume")
+def api_drive_resume_uploads() -> dict[str, Any]:
+    """Resume background Google Drive upload queue."""
+    drive_sync_manager.resume_uploads()
+    return drive_sync_manager.get_status_summary(db)
+
+
+@app.post("/api/drive/uploads/retry")
+def api_drive_retry_uploads() -> dict[str, Any]:
+    """Retry failed uploads in the durable Google Drive upload queue."""
+    res = drive_sync_manager.retry_failed_uploads(db)
+    status = drive_sync_manager.get_status_summary(db)
+    status["last_upload_run"] = res
+    return status
+
+
+@app.post("/api/drive/disconnect")
+def api_drive_disconnect() -> dict[str, Any]:
+    """Disconnect Google Drive locally without deleting any cloud files."""
+    disconnect_google_drive()
+    drive_sync_manager.startup_state = "not_connected"
+    drive_sync_manager.connection_verified = False
+    drive_sync_manager.startup_message = "Disconnected. Your files in Google Drive were preserved."
+    return drive_sync_manager.get_status_summary(db)
 
 
 def _dir_size_bytes(path: Path) -> int:
