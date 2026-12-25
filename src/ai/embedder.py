@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import os
+import site
+import sys
 import urllib.request
 import zipfile
 from dataclasses import dataclass
@@ -11,7 +13,52 @@ from typing import Protocol
 
 import cv2
 import numpy as np
+
+
+def _register_nvidia_dll_dirs() -> None:
+    """Register pip-installed NVIDIA CUDA/cuDNN DLL folders on Windows."""
+    if sys.platform != "win32":
+        return
+    roots: list[Path] = []
+    for getter in (site.getusersitepackages, site.getsitepackages):
+        try:
+            res = getter()
+            if isinstance(res, str):
+                roots.append(Path(res))
+            elif isinstance(res, list):
+                roots.extend(Path(p) for p in res)
+        except Exception:
+            pass
+    added: list[str] = []
+    for root in roots:
+        nvidia_dir = root / "nvidia"
+        if not nvidia_dir.exists():
+            continue
+        for pattern in ("*/bin", "*/bin/x86_64"):
+            for bin_dir in nvidia_dir.glob(pattern):
+                if bin_dir.is_dir():
+                    bstr = str(bin_dir)
+                    if bstr in added:
+                        continue
+                    try:
+                        os.add_dll_directory(bstr)
+                    except Exception:
+                        pass
+                    added.append(bstr)
+    if added:
+        existing = os.environ.get("PATH", "")
+        os.environ["PATH"] = os.pathsep.join(added + ([existing] if existing else []))
+
+
+_register_nvidia_dll_dirs()
+
 import onnxruntime as ort
+
+if hasattr(ort, "preload_dlls"):
+    try:
+        ort.preload_dlls()
+    except Exception:
+        pass
 
 from src.config import settings
 

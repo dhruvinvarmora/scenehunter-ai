@@ -13,7 +13,25 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / ".env")
 
 _SHARED_ROOT_RAW = os.getenv("SCENEHUNTER_SHARED_ROOT", "").strip()
-SHARED_ROOT = Path(_SHARED_ROOT_RAW).resolve() if _SHARED_ROOT_RAW else BASE_DIR
+if _SHARED_ROOT_RAW:
+    _cand_root = Path(_SHARED_ROOT_RAW).resolve()
+    _anchor = _cand_root.anchor
+    SHARED_ROOT = _cand_root if (not _anchor or Path(_anchor).exists()) else BASE_DIR
+else:
+    SHARED_ROOT = BASE_DIR
+
+_RAW_DB_URL = os.getenv("DATABASE_URL", "").strip()
+if _RAW_DB_URL.startswith("sqlite:///"):
+    _db_anchor = Path(_RAW_DB_URL[len("sqlite:///") :]).anchor
+    _EFFECTIVE_DB_URL = (
+        _RAW_DB_URL
+        if (not _db_anchor or Path(_db_anchor).exists())
+        else f"sqlite:///{(SHARED_ROOT / 'data' / 'library.db').as_posix()}"
+    )
+elif _RAW_DB_URL:
+    _EFFECTIVE_DB_URL = _RAW_DB_URL
+else:
+    _EFFECTIVE_DB_URL = f"sqlite:///{(SHARED_ROOT / 'data' / 'library.db').as_posix()}"
 
 
 def slugify(value: str) -> str:
@@ -45,9 +63,7 @@ class Settings:
     models_dir: Path = BASE_DIR / "models"
     references_dir: Path = SHARED_ROOT / "data" / "references"
 
-    database_url: str = os.getenv(
-        "DATABASE_URL", f"sqlite:///{(SHARED_ROOT / 'data' / 'library.db').as_posix()}"
-    )
+    database_url: str = _EFFECTIVE_DB_URL
     youtube_api_key: str = os.getenv("YOUTUBE_API_KEY", "")
 
     similarity_threshold: float = float(os.getenv("SIMILARITY_THRESHOLD", "0.40"))
