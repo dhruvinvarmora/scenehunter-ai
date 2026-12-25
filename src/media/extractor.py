@@ -14,6 +14,28 @@ from src.video.metadata import VideoMetadata
 from src.video.scanner import SecondAppearance
 
 
+_NVENC_AVAILABLE: bool | None = None
+
+
+def _has_nvenc() -> bool:
+    """Detect once whether FFmpeg supports NVIDIA h264_nvenc hardware encoding."""
+    global _NVENC_AVAILABLE
+    if _NVENC_AVAILABLE is not None:
+        return _NVENC_AVAILABLE
+    try:
+        proc = subprocess.run(
+            ["ffmpeg", "-hide_banner", "-encoders"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            check=False,
+        )
+        _NVENC_AVAILABLE = proc.returncode == 0 and "h264_nvenc" in proc.stdout
+    except Exception:
+        _NVENC_AVAILABLE = False
+    return _NVENC_AVAILABLE
+
+
 def _run_ffmpeg(cmd: list[str]) -> None:
     proc = subprocess.run(
         cmd,
@@ -67,27 +89,52 @@ def extract_appearance_media(
 
     # 1. Extract 1-second clip preserving original timestamp offset
     if accurate:
-        cmd = [
-            "ffmpeg",
-            "-y",
-            "-ss",
-            str(appearance.second_offset),
-            "-i",
-            video_meta.source_path,
-            "-t",
-            "1",
-            "-c:v",
-            "libx264",
-            "-preset",
-            "ultrafast",
-            "-crf",
-            "20",
-            "-c:a",
-            "aac",
-            "-movflags",
-            "+faststart",
-            str(clip_path),
-        ]
+        if _has_nvenc():
+            cmd = [
+                "ffmpeg",
+                "-y",
+                "-hwaccel",
+                "cuda",
+                "-ss",
+                str(appearance.second_offset),
+                "-i",
+                video_meta.source_path,
+                "-t",
+                "1",
+                "-c:v",
+                "h264_nvenc",
+                "-preset",
+                "p1",
+                "-cq",
+                "23",
+                "-c:a",
+                "aac",
+                "-movflags",
+                "+faststart",
+                str(clip_path),
+            ]
+        else:
+            cmd = [
+                "ffmpeg",
+                "-y",
+                "-ss",
+                str(appearance.second_offset),
+                "-i",
+                video_meta.source_path,
+                "-t",
+                "1",
+                "-c:v",
+                "libx264",
+                "-preset",
+                "ultrafast",
+                "-crf",
+                "20",
+                "-c:a",
+                "aac",
+                "-movflags",
+                "+faststart",
+                str(clip_path),
+            ]
     else:
         cmd = [
             "ffmpeg",
@@ -102,7 +149,35 @@ def extract_appearance_media(
             "copy",
             str(clip_path),
         ]
-    _run_ffmpeg(cmd)
+    try:
+        _run_ffmpeg(cmd)
+    except RuntimeError:
+        if accurate and "-hwaccel" in cmd:
+            # Safe fallback to CPU libx264 if NVENC fails on a specific clip/driver
+            fallback_cmd = [
+                "ffmpeg",
+                "-y",
+                "-ss",
+                str(appearance.second_offset),
+                "-i",
+                video_meta.source_path,
+                "-t",
+                "1",
+                "-c:v",
+                "libx264",
+                "-preset",
+                "ultrafast",
+                "-crf",
+                "20",
+                "-c:a",
+                "aac",
+                "-movflags",
+                "+faststart",
+                str(clip_path),
+            ]
+            _run_ffmpeg(fallback_cmd)
+        else:
+            raise
 
     # 2. Save best frame screenshot
     cv2.imwrite(str(best_frame_path), appearance.best_frame_bgr)

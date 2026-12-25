@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import shutil
+import os
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Callable, Optional
@@ -123,7 +124,8 @@ def scan_and_extract_video(
     if appearances:
         if stage_cb:
             stage_cb("extracting")
-        with ThreadPoolExecutor(max_workers=4) as pool:
+        extract_workers = max(2, min(os.cpu_count() or 4, 8))
+        with ThreadPoolExecutor(max_workers=extract_workers) as pool:
             for app, paths in pool.map(_extract_one, appearances):
                 db.upsert_appearance(
                     character_id=char["id"],

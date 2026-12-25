@@ -155,6 +155,40 @@ def compute_pending_episodes(
     return pending
 
 
+def _sync_staged_library_to_drive(
+    db: PGDatabase,
+    video_id: Optional[int],
+    local_lib: Path,
+    drive_lib: Path,
+) -> None:
+    """Copy staged local SSD outputs to Drive once per episode and rewrite DB paths."""
+    if not local_lib.exists():
+        return
+    src_prefix = str(local_lib.resolve())
+    dst_prefix = str(drive_lib.resolve())
+    shutil.copytree(local_lib, drive_lib, dirs_exist_ok=True)
+    if video_id is not None:
+        with db._connect() as conn:
+            rows = conn.execute(
+                db._ph("SELECT id, clip_path, frame_path, all_frames_json, meta_path FROM appearances WHERE video_id = ?"),
+                (video_id,),
+            ).fetchall()
+            for r in rows:
+                conn.execute(
+                    db._ph(
+                        "UPDATE appearances SET clip_path = ?, frame_path = ?, all_frames_json = ?, meta_path = ? WHERE id = ?"
+                    ),
+                    (
+                        (r["clip_path"] or "").replace(src_prefix, dst_prefix),
+                        (r["frame_path"] or "").replace(src_prefix, dst_prefix),
+                        (r["all_frames_json"] or "").replace(src_prefix, dst_prefix),
+                        (r["meta_path"] or "").replace(src_prefix, dst_prefix),
+                        r["id"],
+                    ),
+                )
+    shutil.rmtree(local_lib, ignore_errors=True)
+
+
 def run_drive_batch(
     drive_root: Path,
     show_name: str,
@@ -254,6 +288,8 @@ def run_drive_batch(
                 print(f"[Ep {ep_num}] Stage: {stage_name}", flush=True)
 
             inbox_file = _find_inbox_video(inbox_dir, ep_num)
+            staged_lib = work_dir / f"lib_ep_{ep_num}"
+            staged_lib.mkdir(parents=True, exist_ok=True)
             try:
                 if inbox_file:
                     local_copy = work_dir / inbox_file.name
@@ -268,7 +304,7 @@ def run_drive_batch(
                             episode_title=f"{show_name} - Episode {ep_num}",
                             save_all_frames=save_all_frames,
                             embedder=ai,
-                            library_dir=library_dir,
+                            library_dir=staged_lib,
                             progress_cb=_cb,
                             stage_cb=_st,
                         )
@@ -298,11 +334,14 @@ def run_drive_batch(
                         save_all_frames=save_all_frames,
                         delete_after_scan=True,
                         embedder=ai,
-                        library_dir=library_dir,
+                        library_dir=staged_lib,
                         downloads_dir=work_dir,
                         progress_cb=_cb,
                         stage_cb=_st,
                     )
+
+                _st("syncing_to_drive")
+                _sync_staged_library_to_drive(db, res.get("video_id"), staged_lib, library_dir)
 
                 progress["completed_episodes"] = sorted(
                     set(progress["completed_episodes"] + [ep_num])

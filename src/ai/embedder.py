@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import urllib.request
 import zipfile
 from dataclasses import dataclass
@@ -126,10 +127,12 @@ class SCRFDArcFaceEmbedder:
         if "CUDAExecutionProvider" in avail:
             providers = ["CUDAExecutionProvider", "CPUExecutionProvider"]
 
+        cpu_count = os.cpu_count() or 4
         sess_opts = ort.SessionOptions()
         sess_opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
-        sess_opts.intra_op_num_threads = 2
-        sess_opts.inter_op_num_threads = 1
+        sess_opts.execution_mode = ort.ExecutionMode.ORT_PARALLEL
+        sess_opts.intra_op_num_threads = max(2, cpu_count)
+        sess_opts.inter_op_num_threads = max(1, min(4, cpu_count // 2))
 
         self.det_session = ort.InferenceSession(
             str(det_path), sess_options=sess_opts, providers=providers

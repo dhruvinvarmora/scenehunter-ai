@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -90,9 +91,10 @@ def scan_video_frame_by_frame(
     last_track_bbox: Optional[list[float]] = None
     last_track_frame: int = -9999
 
+    workers = max(2, min(os.cpu_count() or 4, 12))
     frame_idx = 0
     batch: list[tuple[int, np.ndarray]] = []
-    batch_size = 32
+    batch_size = max(32, workers * 8)
 
     def _flush_batch(pool: ThreadPoolExecutor) -> None:
         nonlocal last_track_bbox, last_track_frame
@@ -135,7 +137,7 @@ def scan_video_frame_by_frame(
         batch.clear()
 
     try:
-        with ThreadPoolExecutor(max_workers=4) as pool:
+        with ThreadPoolExecutor(max_workers=workers) as pool:
             while True:
                 if frame_idx % stride != 0:
                     if not cap.grab():
